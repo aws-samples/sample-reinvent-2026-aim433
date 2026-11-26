@@ -16,7 +16,3 @@ venv/
 *.log
 .env
 .env.*
-
-# Internal session notes (speaker notes, customer details, slide images)
-AIM433.md
-images/
