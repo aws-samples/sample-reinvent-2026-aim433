@@ -1,0 +1,55 @@
+# Team A: one 1-GPU hyperparameter-sweep trial, priority "experimentation" (10).
+# run.sh renders this 4 times with SWEEP_ID=1..4. Team A's own 8 GPUs are taken by
+# training, so these trials run on borrowed quota (Team A borrow limit = 4 GPUs).
+apiVersion: sagemaker.amazonaws.com/v1
+kind: HyperPodPyTorchJob
+metadata:
+  name: team-a-sweep-${SWEEP_ID}
+  namespace: ${NS_A}
+  labels:
+    kueue.x-k8s.io/queue-name: ${LQ_A}
+    kueue.x-k8s.io/priority-class: experimentation-priority  # P3
+    app.kubernetes.io/part-of: aim433-demo
+    aim433-demo/role: sweep
+spec:
+  nprocPerNode: "1"
+  runPolicy:
+    cleanPodPolicy: All
+    jobMaxRetryCount: 3
+  replicaSpecs:
+    - name: workers
+      replicas: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: aim433-demo
+            aim433-demo/role: sweep
+            aim433-demo/job: team-a-sweep-${SWEEP_ID}
+        spec:
+          terminationGracePeriodSeconds: 15
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - {key: node.kubernetes.io/instance-type, operator: In, values: ["${INSTANCE_TYPE}"]}
+                      - {key: ${POOL_LABEL}, operator: In, values: ["${POOL_SINGLE}"]}
+          containers:
+            - name: pytorch
+              image: ${IMAGE}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "-c"]
+              args:
+                - hyperpodrun --nnodes=1:1 --nproc_per_node=1 /aim433/gpu_hold.py train
+              env:
+                - {name: HOLD_SECONDS, value: "${HOLD_SECONDS}"}
+                - {name: GPU_MEM_GB, value: "${GPU_MEM_GB}"}
+                - {name: BUSY_PCT, value: "${BUSY_PCT}"}
+              resources:
+                requests: {nvidia.com/gpu: 1, cpu: "4", memory: 16Gi}
+                limits: {nvidia.com/gpu: 1}
+              volumeMounts:
+                - {name: script, mountPath: /aim433}
+          volumes:
+            - name: script
+              configMap: {name: aim433-gpu-hold}

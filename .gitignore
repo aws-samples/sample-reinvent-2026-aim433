@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local logs and environment overrides
+*.log
+.env
+.env.*
+
+# Internal session notes (speaker notes, customer details, slide images)
+AIM433.md
+images/

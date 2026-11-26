@@ -1,0 +1,54 @@
+# Team C: small 1-GPU fine-tuning / dev job, priority "fine-tuning" (50).
+# Uses 1 of Team C's 2 guaranteed GPUs.
+apiVersion: sagemaker.amazonaws.com/v1
+kind: HyperPodPyTorchJob
+metadata:
+  name: team-c-dev
+  namespace: ${NS_C}
+  labels:
+    kueue.x-k8s.io/queue-name: ${LQ_C}
+    kueue.x-k8s.io/priority-class: fine-tuning-priority  # P2
+    app.kubernetes.io/part-of: aim433-demo
+    aim433-demo/role: dev
+spec:
+  nprocPerNode: "1"
+  runPolicy:
+    cleanPodPolicy: All
+    jobMaxRetryCount: 3
+  replicaSpecs:
+    - name: workers
+      replicas: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: aim433-demo
+            aim433-demo/role: dev
+            aim433-demo/job: team-c-dev
+        spec:
+          terminationGracePeriodSeconds: 15
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - {key: node.kubernetes.io/instance-type, operator: In, values: ["${INSTANCE_TYPE}"]}
+                      - {key: ${POOL_LABEL}, operator: In, values: ["${POOL_SINGLE}"]}
+          containers:
+            - name: pytorch
+              image: ${IMAGE}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "-c"]
+              args:
+                - hyperpodrun --nnodes=1:1 --nproc_per_node=1 /aim433/gpu_hold.py train
+              env:
+                - {name: HOLD_SECONDS, value: "${HOLD_SECONDS}"}
+                - {name: GPU_MEM_GB, value: "${GPU_MEM_GB}"}
+                - {name: BUSY_PCT, value: "${BUSY_PCT}"}
+              resources:
+                requests: {nvidia.com/gpu: 1, cpu: "4", memory: 16Gi}
+                limits: {nvidia.com/gpu: 1}
+              volumeMounts:
+                - {name: script, mountPath: /aim433}
+          volumes:
+            - name: script
+              configMap: {name: aim433-gpu-hold}

@@ -1,0 +1,31 @@
+# Pulls the (large) workload image onto every GPU node ahead of time so that
+# phase transitions take seconds instead of minutes. Requests no GPUs, carries no
+# Kueue queue label, so Task Governance ignores it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: aim433-image-prepull
+  namespace: default
+  labels:
+    app.kubernetes.io/part-of: aim433-demo
+spec:
+  selector:
+    matchLabels:
+      app: aim433-image-prepull
+  template:
+    metadata:
+      labels:
+        app: aim433-image-prepull
+        app.kubernetes.io/part-of: aim433-demo
+    spec:
+      nodeSelector:
+        node.kubernetes.io/instance-type: ${INSTANCE_TYPE}
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: hold-image
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c", "trap 'exit 0' TERM; while true; do sleep 3600 & wait $!; done"]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}

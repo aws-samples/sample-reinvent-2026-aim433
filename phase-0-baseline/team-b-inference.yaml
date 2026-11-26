@@ -1,0 +1,57 @@
+# Team B: production inference endpoint served by the HyperPod Inference Operator.
+# 1 replica = 1 GPU, priority "inference" (100). Phase 2 scales it to 6 replicas.
+# The "model" on S3 is common/gpu_hold.py (uploaded by 00-setup/setup.sh); the operator
+# mounts it at /opt/ml/model and the container serves GET /ping and POST /invocations.
+apiVersion: inference.sagemaker.aws.amazon.com/v1
+kind: InferenceEndpointConfig
+metadata:
+  name: team-b-endpoint
+  namespace: ${NS_B}
+  labels:
+    kueue.x-k8s.io/queue-name: ${LQ_B}                 # Team B's queue -> Team B's quota
+    kueue.x-k8s.io/priority-class: inference-priority  # P0
+    app.kubernetes.io/part-of: aim433-demo
+    aim433-demo/role: inference
+spec:
+  modelName: team-b-gpu-hold
+  replicas: 1
+  invocationEndpoint: invocations
+  # nodeAffinity is mutually exclusive with instanceType, so the instance type goes here too.
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: node.kubernetes.io/instance-type, operator: In, values: ["${INSTANCE_TYPE}"]}
+            - {key: ${POOL_LABEL}, operator: In, values: ["${POOL_SINGLE}"]}
+  modelSourceConfig:
+    modelSourceType: s3
+    s3Storage:
+      bucketName: ${MODEL_BUCKET}
+      region: ${AWS_REGION}
+    modelLocation: ${MODEL_PREFIX}
+    prefetchEnabled: false
+  metrics:
+    enabled: false
+  worker:
+    image: ${IMAGE}
+    command: ["/bin/bash", "-c"]
+    args:
+      - exec "$(command -v python3 || command -v python)" /opt/ml/model/gpu_hold.py serve
+    environmentVariables:
+      - {name: PORT, value: "8080"}
+      - {name: GPU_MEM_GB, value: "${GPU_MEM_GB}"}
+      - {name: BUSY_PCT, value: "${BUSY_PCT}"}
+    modelInvocationPort:
+      containerPort: 8080
+      name: http
+    modelVolumeMount:
+      name: model-weights
+      mountPath: /opt/ml/model
+    probes:
+      readinessProbe:
+        httpGet: {path: /ping, port: 8080}
+        periodSeconds: 5
+        failureThreshold: 3
+    resources:
+      requests: {nvidia.com/gpu: 1, cpu: "4", memory: 16Gi}
+      limits: {nvidia.com/gpu: 1}
